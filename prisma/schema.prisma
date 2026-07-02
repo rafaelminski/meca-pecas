@@ -1,0 +1,125 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  CLIENTE_B2C
+  PARCEIRO_B2B
+}
+
+enum OrderStatus {
+  PENDENTE
+  CONFIRMADO
+  SEPARANDO
+  PRONTO_RETIRADA
+  ENVIADO
+  ENTREGUE
+  CANCELADO
+}
+
+enum DeliveryMethod {
+  RETIRADA_LOCAL
+  ENTREGA
+}
+
+// ─── Users ──────────────────────────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      UserRole @default(CLIENTE_B2C)
+  phone     String?
+  company   String?  // Nome da oficina/empresa (B2B)
+  cnpj      String?  @unique // CNPJ para parceiros B2B
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orders Order[]
+
+  @@map("users")
+}
+
+// ─── Products ───────────────────────────────────────────────────────────────
+
+model Product {
+  id            String   @id @default(cuid())
+  partNumber    String   @unique // Código original / Part Number
+  name          String   // Nome técnico da peça
+  popularNames  String[] // Nomes populares para busca semântica (array PostgreSQL)
+  description   String?
+  category      String   // Ex: "Motor", "Freio", "Suspensão", "Elétrica"
+  brand         String   // Marca da peça (ex: "Mahle", "Wabco", "ZF")
+  vehicleModel  String?  // Modelo do veículo (ex: "VW Constellation 24.280")
+
+  priceB2C Float // Preço varejo
+  priceB2B Float // Preço atacado (parceiros/oficinas)
+
+  stock         Int     @default(0) // Estoque real (Single Source of Truth)
+  reservedStock Int     @default(0) // Estoque reservado (carrinhos ativos / pré-orders)
+  isPreOrder    Boolean @default(false) // Flag para peças sob encomenda
+  isActive      Boolean @default(true)
+
+  imageUrl String?
+  weight   Float? // Peso em kg (para cálculo de frete futuro)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orderItems OrderItem[]
+
+  @@index([partNumber])
+  @@index([category])
+  @@index([brand])
+  @@map("products")
+}
+
+// ─── Orders ─────────────────────────────────────────────────────────────────
+
+model Order {
+  id             String         @id @default(cuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id])
+  status         OrderStatus    @default(PENDENTE)
+  deliveryMethod DeliveryMethod @default(RETIRADA_LOCAL) // Padrão: retirada no local
+  totalAmount    Float
+  notes          String? // Observações do cliente
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items OrderItem[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("orders")
+}
+
+// ─── Order Items ────────────────────────────────────────────────────────────
+
+model OrderItem {
+  id        String @id @default(cuid())
+  orderId   String
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Int
+  unitPrice Float  // Preço no momento da compra (snapshot)
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
